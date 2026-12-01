@@ -62,7 +62,7 @@ Open `/login` in a private browser window and click the button. You sign in on y
 
 | What you see | What to check |
 | --- | --- |
-| **Test** says the server is unreachable | The issuer URL. Open `<issuer URL>/.well-known/openid-configuration` in a browser: it must load, and its `issuer` must be exactly the issuer URL (no trailing slash difference, right realm or tenant). |
+| **Test** says the server is unreachable | The issuer URL. Open `<issuer URL>/.well-known/openid-configuration` in a browser: it must load, and its `issuer` must be the issuer URL, with the right realm or tenant. A trailing slash on either side is fine. |
 | **Test** says the credentials are wrong | The client ID and secret, and that the client is confidential. |
 | The identity server says the redirect URI is invalid | It does not match the callback URL in Settings exactly. |
 | *Invalid scopes: openid profile email* from the identity server | The client lacks the `profile` and `email` scopes (Keycloak: the client's **Client scopes** tab). People can still sign in, without a name or email address, until you add them. |
@@ -78,3 +78,32 @@ Open `/login` in a private browser window and click the button. You sign in on y
 A site that creates your teams or players through the API (a LAN party's registration, for example) can send each player's login on its own OpenID Connect server with them: the `oidcSubject` field (the `sub` claim) next to `steamId`, `name` and `discordId`, on `POST /api/teams` or `POST /api/players/import`. When that person signs in with OpenID Connect, they land on the imported player, with its team, instead of getting a new account. Players without one (children without their own login, for example) work as before.
 
 An import never changes an existing player's rating, stats or match history: it only updates the display name and adds a Discord ID or OpenID Connect subject the player doesn't have yet. See the [API reference](/reference/api) for the request bodies.
+
+### Discord linked through your identity server
+
+If your identity server already handles Discord logins, you can leave Discord sign-in off in Auto Tournament and still have each player's Discord account show as linked. Send `"discordVerified": true` next to `discordId` on `POST /api/players/import`. The player then sees Discord under **Settings → Account → Sign-in methods**, and anything that needs a linked Discord account treats it like a Discord sign-in on Auto Tournament. There's no extra button on the login page.
+
+```bash
+curl -X POST https://tournament.example.com/api/players/import \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "players": [
+      {
+        "steamId": "76561198765432109",
+        "name": "Kari",
+        "oidcSubject": "3c6493562849a4c2e03b56ffab60200286397e6829852989bf25f2c38f8bb585",
+        "discordId": "123456789012345678",
+        "discordVerified": true
+      },
+      { "steamId": "76561198765432110", "name": "Noor", "discordId": "234567890123456789" }
+    ]
+  }'
+```
+
+Kari's Discord account is linked. Noor only gets a Discord ID on file, as before.
+
+- `discordId` is the player's Discord user ID: the 17–20 digit `id` Discord returns for the user, sent as a string. Your identity server gets it from the player's Discord login. In Authentik, it's the **identifier** on the user's Discord source connection.
+- Only send `discordVerified` when the player actually signed in with that Discord account on your side. It's a promise from your site that the account is theirs.
+- It's only linked when it's the player's Discord ID on file. A Discord ID the player set or removed by hand stays as it is.
+- A Discord account that's already linked to another player stays with that player, and a player who already has a different Discord account linked keeps it. Both come back as a line in `warnings`.
+- `$TOKEN` is an admin token from `API_TOKENS`. See [API](/reference/api#create-a-token).
